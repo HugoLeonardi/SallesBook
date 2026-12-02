@@ -1,0 +1,61 @@
+# SalleBook : proxy nginx + API Python + base PostgreSQL
+
+services:
+
+  proxy:
+    image: nginx:1.27-alpine
+    ports:
+      - "8080:80"
+    volumes:
+      - ./proxy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./proxy/html:/usr/share/nginx/html:ro
+    depends_on:
+      - api
+    networks:
+      - frontend
+    restart: always # On a mis "always" pour que le test du "crash" fonctionne. Sinon on mettrait "unless-stopped" pour que le proxy ne redémarre pas si on l'arrête volontairement ^^
+
+  api:
+    build: ./api
+    image: sallebook-api:1.0
+    environment:
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_NAME: ${POSTGRES_DB}
+      DB_USER: ${POSTGRES_USER}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+    expose:
+      - "8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - frontend
+      - backend
+    restart: always
+    mem_limit: 256m
+
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"] # la commmande pour savoir si la base est prête
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - backend
+    restart: always
+
+networks:
+  frontend:
+  backend:
+
+volumes:
+  db-data:
